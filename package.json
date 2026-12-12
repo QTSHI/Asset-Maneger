@@ -23,6 +23,7 @@
     "axios": "^1.6.2",
     "better-sqlite3": "^12.8.0",
     "compression": "^1.8.1",
+    "csv-parse": "^7.0.3",
     "date-fns": "^4.1.0",
     "decimal.js": "^10.6.0",
     "dotenv": "^17.3.1",

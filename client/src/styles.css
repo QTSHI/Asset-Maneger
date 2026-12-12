@@ -107,3 +107,12 @@ button { color: inherit; }
 .export-action{display:grid;gap:5px;min-width:0}.export-action>button{justify-self:start}.export-feedback{max-width:370px;color:var(--muted);font-size:10px;line-height:1.6;overflow-wrap:anywhere}.export-feedback small{font-size:10px}.page-tools>.export-action{align-self:start}
 @media(max-width:760px){.agent-flow{gap:7px}.agent-flow>div{padding:11px}.agent-flow strong{font-size:11px}.agent-flow small{font-size:9px}.agent-key-item{align-items:flex-start;flex-direction:column}.agent-key-actions{width:100%;justify-content:flex-start}}
 @media(max-width:520px){.topbar{gap:8px}.topbar>div:first-child{min-width:0}.topbar h1{font-size:17px;line-height:1.2}.top-actions{gap:4px}.top-actions .icon-button{width:34px;height:34px;flex:0 0 auto}.top-actions .agent-access-button{width:44px;height:44px}.agent-flow{grid-template-columns:1fr}.agent-flow>div{grid-template-columns:24px 1fr;gap:2px 8px;align-items:center}.agent-flow span{grid-row:1/3}.agent-flow small{grid-column:2}.agent-diff-heading{display:none}.agent-diff-row{grid-template-columns:1fr 1fr;gap:7px 9px}.agent-diff-row strong{grid-column:1/-1}.agent-diff-row span::before,.agent-diff-row b::before{display:block;margin-bottom:3px;color:var(--muted);font-size:8px;font-weight:500}.agent-diff-row span::before{content:"当前"}.agent-diff-row b::before{content:"建议"}.agent-key-form{grid-template-columns:1fr 1fr}.agent-key-form label:first-child{grid-column:1/-1}.agent-key-form>.primary-button{align-self:end}.agent-token-row{grid-template-columns:1fr 1fr}.agent-token-row input{grid-column:1/-1}.agent-proposal-actions,.agent-confirm-actions{flex-wrap:wrap}.agent-proposal-actions button,.agent-confirm-actions button{flex:1 1 auto}}
+
+.import-body { display:grid; grid-template-columns:minmax(0,1fr); gap:15px; padding:20px; font-size:13px; line-height:1.65; overflow-wrap:anywhere }
+.import-body a { color:var(--primary) }
+.import-body input, .import-body select { max-width:100%; display:block; border:1px solid var(--line); border-radius:9px; padding:8px; background:var(--surface-soft); color:var(--ink) }
+.import-body input { margin-top:6px; width:100% }
+.import-summary { display:flex; align-items:center; gap:8px; justify-content:space-between; flex-wrap:wrap }
+.import-list { max-height:32vh; overflow:auto; background:var(--surface-soft); border-radius:10px }
+.import-list>div { display:grid; padding:10px 14px; border-bottom:1px solid var(--line) }
+.import-list small { color:var(--muted) }

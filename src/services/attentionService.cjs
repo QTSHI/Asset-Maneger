@@ -34,6 +34,9 @@ function assetIssue(asset, kind, severity, title, description, actionLabel = '�
   return {
     id: `asset:${asset.id}:${kind}`, kind, severity, title, description, actionLabel,
     href: `/assets?asset=${asset.id}`, assetId: asset.id, accountId: asset.platform_id,
+    ...(kind.startsWith('cash_') && asset.asset_type_name === 'cash'
+      ? { cash: { balance: asset.shares, currency: asset.currency_code || 'CNY' } }
+      : { quoteTime: asset.quote_fetched_at }),
     assetName: asset.name || asset.code, accountName: asset.account_name
   };
 }
@@ -67,7 +70,7 @@ function getAttention({ now = new Date() } = {}) {
         const confirmed = confirmationDate(asset.cash_confirmed_at);
         if (!confirmed) {
           items.push(assetIssue(asset, 'cash_unconfirmed', 'medium', '现金余额尚未确认',
-            '与银行或钱包核对余额后，填写余额确认日期。', '确认现金余额'));
+            '请与银行或钱包核对，快捷确认将使用今天的日期。', '确认现金余额'));
         } else if (confirmed > today) {
           items.push(assetIssue(asset, 'cash_confirmation_invalid', 'medium', '现金确认日期需核对',
             '余额确认日期晚于今天，请核对实际余额及日期。', '确认现金余额'));

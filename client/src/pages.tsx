@@ -26,6 +26,7 @@ import { parseAccountHierarchy, platformName } from "./accountHierarchy";
 import { consolidateInstruments, instrumentIdentity } from "./instrumentConsolidation";
 import { RecycleBin } from "./recycleBin";
 import { AttentionPanel } from "./attentionPanel";
+import { AssetImport } from "./assetImport";
 import { ExportButton } from "./exportButton";
 import { BackupStatusCard } from "./backupStatusCard";
 import {
@@ -240,6 +241,7 @@ export function AssetsPage({ privateMode }: { privateMode: boolean }) {
   const [view, setView] = useState<"class" | "account">("class");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ValuedAsset | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [editingCash, setEditingCash] = useState<ValuedAsset | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const [selectedInstrument, setSelectedInstrument] = useState<string | null>(null);
@@ -355,7 +357,15 @@ export function AssetsPage({ privateMode }: { privateMode: boolean }) {
               <Plus size={16} /> 添加资产
             </button>)}
       />
-      <div className="page-tools"><ExportButton kind="assets" privateMode={privateMode} /></div>
+      <div className="page-tools">
+        <button className="secondary-button" disabled={privateMode} onClick={() => setImporting(true)}>
+          {privateMode ? "关闭隐私模式后导入" : "导入持仓 CSV"}
+        </button>
+        <ExportButton kind="assets" privateMode={privateMode} />
+      </div>
+      {importing && !privateMode && <Modal title="导入持仓 CSV" onClose={() => setImporting(false)}>
+        <AssetImport />
+      </Modal>}
       <RecycleBin kind="assets" privateMode={privateMode} />
       {requestedAsset && assets.isSuccess && <div className="asset-focus-note" role="status">
         <span>{focusedAsset ? `已定位资产：${focusedAsset.name}` : "该资产已归档或不存在，可查看回收站。"}</span>
@@ -1411,6 +1421,7 @@ export function AccountsPage({ privateMode }: { privateMode: boolean }) {
     enabled: showArchived,
   });
   const [editingAccount, setEditingAccount] = useState<AccountRecord | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
   const [editingCash, setEditingCash] = useState<ValuedAsset | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string | null>(null);
   const refreshAccountData = () => Promise.all([

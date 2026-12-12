@@ -58,10 +58,10 @@ function username(req) {
 }
 
 function audit(entityType, entityId, action, user, before, after) {
-  db.prepare(`
+  return db.prepare(`
     INSERT INTO audit_log (entity_type, entity_id, action, username, before_json, after_json)
     VALUES (?, ?, ?, ?, ?, ?)
-  `).run(entityType, entityId || null, action, user, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null);
+  `).run(entityType, entityId || null, action, user, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null).lastInsertRowid;
 }
 
 function getRecord(table, id) {
@@ -259,9 +259,7 @@ router.post('/assets/:id/restore', handler(async (req, res) => {
   ok(res, after);
 }));
 
-router.post('/assets', handler(async (req, res) => {
-  const input = parse(assetCreateSchema, req.body);
-  const user = username(req);
+function createAsset(input, user) {
   const result = db.prepare(`
     INSERT INTO assets (
       platform_id, asset_type_id, code, name, shares, cost_price, currency_id,
@@ -277,6 +275,93 @@ router.post('/assets', handler(async (req, res) => {
   const id = Number(result.lastInsertRowid);
   const record = getRecord('assets', id);
   audit('asset', id, 'create', user, null, record);
+  return record;
+}
+
+const imports = require('../services/assetImport.cjs');
+const previews = new Map();
+router.use('/asset-imports', requireWebsiteUser);
+
+router.post('/asset-imports/preview', handler(async (req, res) => {
+  const { csv } = parse(z.object({ csv: z.string().min(1) }), req.body);
+  const { details, accepted } = imports.preview(csv, assetCreateSchema);
+  const token = require('node:crypto').randomUUID();
+  if (accepted.length) {
+    previews.set(token, { user: username(req), accepted });
+    setTimeout(() => previews.delete(token), 15 * 60 * 1000).unref();
+  }
+  ok(res, { token, details });
+}));
+
+router.post('/asset-imports', handler(async (req, res) => {
+  const user = username(req);
+  const token = req.body?.token;
+  const preview = previews.get(token);
+  if (!preview || preview.user !== user) {
+    return fail(res, 409, 'INVALID_PREVIEW', '请重新预览有效的持仓文件');
+  }
+  const batch = db.transaction(() => {
+    const { accounts, keys, rates } = imports.importContext();
+    const ids = preview.accepted.map(({ input, account, currency }) => {
+      if (accounts.get(account) !== input.platform_id || keys.has(imports.key(input)) ||
+          (currency !== 'CNY' && !(rates[currency] > 0))) {
+        throw Object.assign(new Error('账户、汇率或持仓发生变化，请重新预览'), { status: 409 });
+      }
+      return createAsset(input, user).id;
+    });
+    const id = audit('asset_import', null, 'import', user, null, ids);
+    return { id, count: ids.length };
+  }).immediate();
+  previews.delete(token);
+  ok(res, batch);
+}));
+
+function importBatches(user, id = null) {
+  const rows = db.prepare(`
+    SELECT b.id, b.username, b.created_at, b.after_json FROM audit_log b
+    WHERE b.entity_type='asset_import' AND b.action='import' AND b.username=?
+      AND (? IS NULL OR b.id=?)
+      AND NOT EXISTS (SELECT 1 FROM audit_log u WHERE u.entity_type='asset_import'
+        AND u.entity_id=b.id AND u.action='undo')
+    ORDER BY b.id DESC
+  `).all(user, id, id);
+  const last = db.prepare("SELECT id, after_json FROM audit_log WHERE entity_type='asset' AND entity_id=? ORDER BY id DESC LIMIT 1");
+  return rows.map(row => {
+    const ids = JSON.parse(row.after_json);
+    const eligible = [], conflicts = [];
+    for (const assetId of ids) {
+      const current = getRecord('assets', assetId);
+      const event = last.get(assetId);
+      if (current && !current.archived_at && event.id < row.id && event.after_json === JSON.stringify(current)) {
+        eligible.push(assetId);
+      } else conflicts.push(assetId);
+    }
+    return { id: row.id, username: row.username, created: row.created_at, eligible, conflicts };
+  });
+}
+
+router.get('/asset-imports', handler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  ok(res, importBatches(username(req)));
+}));
+
+router.post('/asset-imports/:id/undo', handler(async (req, res) => {
+  const id = parse(idSchema, req.params.id);
+  const user = username(req);
+  const result = db.transaction(() => {
+    const [batch] = importBatches(user, id);
+    if (!batch) throw Object.assign(new Error('批次不存在或已撤销'), { status: 404 });
+    for (const assetId of batch.eligible) archiveAsset(getRecord('assets', assetId), user);
+    audit('asset_import', id, 'undo', user, null, batch);
+    return batch;
+  }).immediate();
+  ok(res, result);
+}));
+
+router.post('/assets', handler(async (req, res) => {
+  const input = parse(assetCreateSchema, req.body);
+  const user = username(req);
+  const record = createAsset(input, user);
   res.status(201);
   ok(res, record);
 }));
@@ -304,6 +389,7 @@ router.patch('/assets/:id', handler(async (req, res) => {
 
 const cashBalanceSchema = z.object({
   balance: z.number().finite(),
+  previous: z.number().finite().optional(),
   confirmed_on: dateString.refine(
     (value) => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
     '请输入有效的确认日期'
@@ -325,6 +411,9 @@ router.patch('/assets/:id/cash-balance', handler(async (req, res) => {
   if (before.external_source === 'trading212') {
     return fail(res, 409, 'SYNC_MANAGED', '该现金余额由 Trading212 同步，请在数据同步后查看');
   }
+  if (input.previous !== undefined && before.shares !== input.previous) {
+    return fail(res, 409, 'BALANCE_CHANGED', '余额已变化，请刷新清单后重新核对');
+  }
   const localToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   if (input.confirmed_on > localToday) {
     return fail(res, 400, 'FUTURE_CONFIRMATION', '余额确认日期不能晚于今天');
@@ -341,13 +430,18 @@ router.patch('/assets/:id/cash-balance', handler(async (req, res) => {
   ok(res, after);
 }));
 
+function archiveAsset(before, user) {
+  const id = before.id;
+  db.prepare('UPDATE assets SET archived_at = CURRENT_TIMESTAMP, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(user, id);
+  audit('asset', id, 'archive', user, before, getRecord('assets', id));
+}
+
 router.delete('/assets/:id', handler(async (req, res) => {
   const id = parse(idSchema, req.params.id);
   const before = getRecord('assets', id);
   if (!before || before.archived_at) return fail(res, 404, 'NOT_FOUND', '资产不存在');
   const user = username(req);
-  db.prepare('UPDATE assets SET archived_at = CURRENT_TIMESTAMP, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(user, id);
-  audit('asset', id, 'archive', user, before, getRecord('assets', id));
+  archiveAsset(before, user);
   res.status(204).end();
 }));
 

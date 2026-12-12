@@ -1,0 +1,40 @@
+import { test, expect } from '@playwright/test';
+
+test('preview and import cash, confirm two balances inline and preserve both on undo', async ({page}, info) => {
+  const meta = (await (await page.request.get('/api/v2/meta')).json()).data;
+  const prefix = 'Quick-' + info.project.name + Date.now();
+  const csv = ['账户名称,资产代码,资产名称,资产类型,币种,数量,单位成本(原币)',
+    ...[1,2,3,3].map(i => `${meta.accounts[0].name},${prefix}-${i},${prefix}-${i},cash,CNY,20,1`)].join('\n');
+  await page.goto('/#/assets');
+  await page.getByRole('button', { name:'导入持仓 CSV' }).click();
+  const modal = page.getByRole('dialog');
+  await modal.locator('input[type=file]').setInputFiles({name:'holdings.csv', mimeType:'text/csv', buffer:Buffer.from(csv)});
+  await expect(modal.getByText('新增 3 · 重复 1 · 错误 0')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await modal.getByRole('button',{name:'确认新增 3 笔，跳过 1 笔'}).click();
+  const notice = modal.getByRole('status');
+  await expect(notice).toContainText('已新增 3 笔持仓');
+  const batch = (await notice.innerText()).match(/#\d+/)![0];
+  await page.keyboard.press('Escape');
+  await page.goto('/#/');
+  const panel = page.getByRole('region',{name:'待核对清单'});
+  await expect(panel.getByRole('button',{name:'刷新待核对清单'})).toBeEnabled();
+  const expand = panel.getByRole('button',{name:/展开其余/});
+  if (await expand.count()) await expand.click();
+  const first = panel.locator('li').filter({hasText:prefix+'-1'});
+  await first.getByText('余额未变').click();
+  await expect(first).toHaveCount(0);
+  const second = panel.locator('li').filter({hasText:prefix+'-2'});
+  await second.getByText('修改余额').click();
+  await second.getByLabel('实际余额').fill('26.35');
+  await second.getByText('保存余额').click();
+  await expect(second).toHaveCount(0);
+  await page.goto('/#/assets');
+  await page.getByRole('button', { name:'导入持仓 CSV' }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await modal.locator('.import-summary').filter({hasText:batch+' ·'}).getByText('撤销 1 笔').click();
+  await expect(modal.getByRole('status')).toContainText('已归档 1 笔');
+  const active = (await (await page.request.get('/api/v2/assets')).json()).data;
+  expect(active.find((row: any) => row.code === prefix+'-2').shares).toBe(26.35);
+  expect(active.some((row: any) => row.code === prefix+'-3')).toBe(false);
+});
