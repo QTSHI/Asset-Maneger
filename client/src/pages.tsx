@@ -21,6 +21,7 @@ import {
   WalletCards,
   X,
 } from "lucide-react";
+import { pollDelay, refreshValuations, type MarketRun } from "./marketSync";
 import { api } from "./api";
 import { parseAccountHierarchy, platformName } from "./accountHierarchy";
 import { consolidateInstruments, instrumentIdentity } from "./instrumentConsolidation";
@@ -1826,31 +1827,38 @@ export function StatusPage({ privateMode = false }: { privateMode?: boolean }) {
   });
   const market = useQuery({
     queryKey: ["market-status"],
-    queryFn: () => api.get<any>("/market/status"),
-    refetchInterval: 4000,
+    queryFn: () => api.get<MarketRun>("/market/status"),
   });
   const t212 = useQuery({
     queryKey: ["t212-status"],
     queryFn: () => api.get<any>("/integrations/trading212/status"),
-    refetchInterval: 4_000,
+    refetchInterval: q => pollDelay(q.state.data?.state),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: "always",
   });
   const refresh = useMutation({
-    mutationFn: () => api.post("/market/refresh"),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["market-status"] });
-      client.invalidateQueries({ queryKey: ["dashboard"] });
+    mutationFn: () => api.post<MarketRun>("/market/refresh"),
+    onSuccess: async (run) => {
+      await client.cancelQueries({ queryKey: ["market-status"] });
+      client.setQueryData(["market-status"], run);
+      if (run.state !== "running") refreshValuations(client, run.finishedAt);
+    },
+    onError: () => {
+      void client.invalidateQueries({ queryKey: ["market-status"] });
     },
   });
   const syncT212 = useMutation({
     mutationFn: () => api.post("/integrations/trading212/sync"),
     onSettled: () => {
       client.invalidateQueries({ queryKey: ["t212-status"] });
-      client.invalidateQueries({ queryKey: ["dashboard"] });
-      client.invalidateQueries({ queryKey: ["assets"] });
+      refreshValuations(client);
     },
   });
   const t212Auth = t212.data?.authenticationState;
+  const lastSuccess = useQuery<string>({ queryKey: ["last-market-success"], enabled: false, gcTime: Infinity });
   const marketState = market.data?.state;
+  const staleQuotes = (market.data?.failed ?? 0) > 0 && marketState !== "running";
+  const marketWarning = market.isError || marketState === "error" || staleQuotes;
   const t212Error = t212Auth === "invalid" || t212.data?.state === "error";
   const t212Title = t212.isError
     ? "状态暂时无法读取"
@@ -1874,7 +1882,7 @@ export function StatusPage({ privateMode = false }: { privateMode?: boolean }) {
         action={
           <button
             className="primary-button"
-            disabled={market.data?.state === "running"}
+            disabled={refresh.isPending || market.data?.state === "running"}
             onClick={() => refresh.mutate()}
           >
             <RefreshCw
@@ -1904,7 +1912,7 @@ export function StatusPage({ privateMode = false }: { privateMode?: boolean }) {
         </article>
         <article className="status-card">
           <div
-            className={`status-icon ${market.isError || marketState === "error" ? "warning" : marketState === "success" ? "healthy" : "neutral"}`}
+            className={`status-icon ${marketWarning ? "warning" : marketState === "success" ? "healthy" : "neutral"}`}
           >
             <RefreshCw />
           </div>
@@ -1915,22 +1923,28 @@ export function StatusPage({ privateMode = false }: { privateMode?: boolean }) {
                 ? "状态暂时无法读取"
                 : marketState === "running"
                 ? "正在同步"
-                : marketState === "error"
+                : staleQuotes
+                  ? (market.data?.updated ? "部分报价未更新" : "报价未更新")
+                  : marketState === "error"
                   ? "部分异常"
                   : marketState === "success" ? "最近更新完成" : market.isSuccess ? "等待首次更新" : "正在检查"}
             </h3>
             <p>
+              {staleQuotes && <span role="status">{market.data?.failed} 项行情更新失败，估值可能使用旧报价。 </span>}
               {market.data?.state === "error" && market.data?.message
                 ? market.data.message
                 : market.data?.finishedAt
                 ? `最近完成 ${new Date(market.data.finishedAt).toLocaleString("zh-CN")}`
                 : "后台每 30 分钟更新资产价格。"}
             </p>
+            {lastSuccess.data && (marketWarning || marketState === "running") && (
+              <p>上次全部成功（本次访问） {new Date(lastSuccess.data).toLocaleString("zh-CN")}</p>
+            )}
           </div>
           <b
-            className={`status ${market.isError || marketState === "error" ? "error" : marketState === "success" ? "fresh" : "missing"}`}
+            className={`status ${marketWarning ? "error" : marketState === "success" ? "fresh" : "missing"}`}
           >
-            {market.isError ? "无法读取" : marketState === "error" ? "需关注" : marketState === "running" ? "更新中" : marketState === "success" ? `${market.data?.updated || 0} 成功 / ${market.data?.failed || 0} 失败` : "待更新"}
+            {market.isError ? "无法读取" : marketWarning ? "需关注" : marketState === "running" ? "更新中" : marketState === "success" ? `${market.data?.updated || 0} 成功 / ${market.data?.failed || 0} 失败` : "待更新"}
           </b>
         </article>
         <article className="status-card">

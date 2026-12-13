@@ -116,3 +116,6 @@ button { color: inherit; }
 .import-list { max-height:32vh; overflow:auto; background:var(--surface-soft); border-radius:10px }
 .import-list>div { display:grid; padding:10px 14px; border-bottom:1px solid var(--line) }
 .import-list small { color:var(--muted) }
+
+.session-expired { position:fixed;top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;z-index:1000;padding:12px 18px;background:#fff5dc;color:#633d0a;border:1px solid #d5ad63;border-radius:10px;box-shadow:0 5px 25px #49300417 }
+.session-expired button {text-decoration:underline;color:inherit;font-weight:600;background:none;border:0;padding:5px;cursor:pointer}

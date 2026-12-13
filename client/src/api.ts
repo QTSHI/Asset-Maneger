@@ -13,6 +13,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init.headers,
     },
   });
+  if (response.status === 401 && window.location.hostname === "asset.stoneking.top") {
+    window.dispatchEvent(new Event("stone-session-expired"));
+    throw new Error("登录已过期，请重新登录后重试。");
+  }
+  if (response.status === 403) throw new Error("当前账号无权执行此操作，请联系管理员。");
   if (response.status === 204) return undefined as T;
   const payload = await response.json().catch(() => ({}));
   if (!response.ok)

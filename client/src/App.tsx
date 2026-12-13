@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { useMarketTracking } from "./marketSync";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import {
   Cell,
   Pie,
@@ -76,6 +77,13 @@ function MobileNavigation() {
 }
 
 function App() {
+  useMarketTracking(useLocation().pathname === "/status");
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const handleExpiry = () => setExpired(true);
+    window.addEventListener("stone-session-expired", handleExpiry);
+    return () => window.removeEventListener("stone-session-expired", handleExpiry);
+  }, []);
   const hour = new Date().getHours();
   const greeting = hour < 5 || hour >= 19 ? "晚上好" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : "下午好";
   const [theme, setTheme] = useState(
@@ -96,6 +104,10 @@ function App() {
 
   return (
     <div className="app-shell">
+      {expired && <div role="alert" className="session-expired">
+        登录已过期。请先保留未提交的内容。
+        <button onClick={()=>window.location.reload()}>返回当前页重新登录</button>
+      </div>}
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">S</div>
